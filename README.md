@@ -17,8 +17,6 @@ http://www.OpenBuilds.com
 
 # Installing
 Please get the latest release from<br>
-http://openbuilds.com/projectresources/sketchucam.1/<br>
-or<br>
 https://github.com/swarfer/sketchucam/releases <br>
 and **follow the install instructions**.
 

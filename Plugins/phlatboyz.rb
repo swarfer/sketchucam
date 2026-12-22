@@ -4,9 +4,9 @@
 # Menu Item   :   
 # Context Menu:   
 # Usage       :   install in plugins folder
-# Date        :   Feb 2014, 2021, Dec2022
+# Date        :   Feb 2014, 2021, Dec2022, Dec2026
 # Type        :   
-# Version     :   SketchUcam 1.5c 
+# Version     :   SketchUcam 1.5d
 # $Id$
 #-----------------------------------------------------------------------------
 
@@ -67,7 +67,7 @@ module PhlatScript
      def initialize
        super 'Phlatboyz Tools', 'Phlatboyz/Phlatscript.rb' 
        self.description = 'A set of tools for marking up Phlatland Sketchup drawings and generating CNC g-code.' 
-       self.version = '1.5c' 
+       self.version = '1.5d' 
        
        #try to find the phrev.dat file, if it exists add the version to the .version
        #this is purely internal, an ordinary user never sees this
@@ -80,7 +80,7 @@ module PhlatScript
        end
        
        self.creator = 'Phlatboyz' 
-       self.copyright = '2017..2021, Phlatboyz' 
+       self.copyright = '2017..2026, Phlatboyz,swarfer' 
      end
 
      def load
