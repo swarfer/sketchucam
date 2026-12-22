@@ -129,7 +129,7 @@ module PhlatScript
       # if feed_adjust is true then scale feedrate, else just return the given rate
       def feedScale(diam, feedrate)
          feedratio = (diam - @bit_diameter) / diam
-			puts "   diam #{sprintf("%0.3f",diam.to_mm)} feedratio #{sprintf("%0.3f",feedratio)}" if @debug
+         puts "   diam #{sprintf("%0.3f",diam.to_mm)} feedratio #{sprintf("%0.3f",feedratio)}" if @debug
          if (feedratio <= 0.8) && $phoptions.feed_adjust? # if true then reduce feedrate during arc moves in holes
             result = feedratio > 0.1 ? feedratio * feedrate : 0.1 * feedrate
             if result.to_mm < 50.mm # GRBL lower limit
@@ -182,9 +182,9 @@ module PhlatScript
          out = inp
          if (@precision > 2) || ignore
             #out = out.gsub(/00$/, '0') while out =~ /00$/ # remove trailing 00
-				while ((out =~ /0$/) and (out =~ /\.0$/).nil?) # remove trailing 0 but not .0
-				   out = out.gsub(/0$/, '') 
-				end
+            while ((out =~ /0$/) and (out =~ /\.0$/).nil?) # remove trailing 0 but not .0
+               out = out.gsub(/0$/, '') 
+            end
             if !ignore # for normal trims
                if (out =~ /\.0/).nil?
                   # puts "1 " + out               if (@debug)
@@ -212,19 +212,49 @@ module PhlatScript
          out = sprintf(" #{axis.lstrip}%-5.*f", @precision, m2)
          # strip trailing 0's to shorten line for GRBL
          sout = stripzeros(out)
-			# add .0 back on if it is missing
-			if (sout =~ /\./).nil?
-			   sout = sout + ".0"
-			end
-			#puts "#{out} #{sout}"
+         # add .0 back on if it is missing
+         if (sout =~ /\./).nil?
+            sout = sout + ".0"
+         end
+         #puts "#{out} #{sout}"
          sout
       end
 
       # format a feedrate for output
       # This could output inch feedrates as floats, but gplot chokes on that
+      # Nov2024 - allowing decimals for inch rates less than 1 - users will have to suck up gplots limitations
       def format_feed(f)
-         feed = @is_metric ? f.to_mm : f.to_inch
-         sprintf(' F%-4d', feed.to_i)
+         if @is_metric
+            feed = f.to_mm
+            sprintf(' F%-4d', feed.to_i)
+         else
+            feed =  f.to_inch
+            if feed < 1
+               if feed == 0
+                  feed = 1
+               end
+               sprintf(' F%-4.3f', feed.to_f)
+            else
+               sprintf(' F%-4d', feed.to_i)
+            end   
+         end
+      end
+
+      # Approximate Makita RT0701C dial setting from its published no-load speeds.
+      # this is ruby v1.8 to ruby v2.2.4 compatible
+      def GetDial(rpm)
+         speeds = [10000, 12000, 17000, 22000, 27000, 30000]
+         return 'below range 10000-30000 RPM' if rpm < speeds.first
+         return 'above range 10000-30000 RPM' if rpm > speeds.last
+
+         index = 0
+         while index < speeds.length - 1
+            if rpm <= speeds[index + 1]
+               dial = index + 1 + (rpm - speeds[index]).to_f / (speeds[index + 1] - speeds[index])
+               return sprintf('%.2f', dial)
+            end
+            index += 1
+         end
       end
 
       # Start the job and output the header info to the cnc file
@@ -261,6 +291,8 @@ module PhlatScript
          end
          cncPrintC("File: #{fn}") if PhlatScript.sketchup_file
          cncPrintC("Bit diameter: #{Sketchup.format_length(@bit_diameter)}")
+         cncPrintC("Spindle speed: #{@spindle_speed}") if @spindle_speed
+         cncPrintC("Makita 0701 dial: #{self.GetDial(@spindle_speed)}") if @spindle_speed && !(@laser || @servo)
          cncPrintC("Feed rate: #{Sketchup.format_length(@speed_curr)}/min")
          if @speed_curr != @speed_plung
             cncPrintC("Plunge Feed rate: #{Sketchup.format_length(@speed_plung)}/min")
@@ -391,7 +423,7 @@ module PhlatScript
 
          # output A or B axis rotation if selected
          if !(@laser || @servo)
-			   zstr = format_measure('Z', $phoptions.end_z);
+            zstr = format_measure('Z', $phoptions.end_z);
             retract($phoptions.end_z,"G53 G0")   #Sep2018 safe raise before initial move to start point
             setZ(@retract_depth * 2)
             @cc = 'G00'
@@ -587,6 +619,7 @@ module PhlatScript
                moveWarning('Z', zo, 'LT min', @min_z)
                zo = @min_z
             end
+            cncPrintC("move : cx #{@cx} cy #{@cy} cz #{@cz} cc #{@cc} cmd #{cmd}") if @debug
             command_out = ''
             command_out += cmd if (cmd != @cc) || @gforce || @laser
             hasz = hasx = hasy = false
@@ -1924,6 +1957,7 @@ module PhlatScript
                end
             end
          end
+         @cs = 0  # force next move to set feedrate
       end
 
       # circles for plungecsink - use for <= 2*bitdiam
@@ -2083,6 +2117,7 @@ module PhlatScript
          output += format_measure(' Z', @retract_depth) # retract to real safe height
          output += "\n"
          cncPrint(output)
+         @cs = 0  # force next move to set feedrate
          #      @debug = false
       end
 
@@ -2148,6 +2183,7 @@ module PhlatScript
       # swarfer: instead of a plunged hole, spiral bore to depth, depth first (the old way)
       # handles multipass by itself, also handles ramping
       # @cboreinner: set this to the previously bored inner hole of a cbore, then we can start there for the cbore
+      # make sure it resets feedrate at end so next move always sets it
       # * +diam+ - final diameter
       def plungeboredepth(xo, yo, zStart, zo, diam, needretract = true)
          # @debug = true
@@ -2424,7 +2460,7 @@ module PhlatScript
          @cx = xo
          @cy = yo
          @cz = cz # @retract_depth or sh
-         @cs = so
+         @cs = 0  # force next move to set feedrate
          @cc = '' # resetting command here so next one is forced to be correct
          # @debug = false
       end
@@ -2619,8 +2655,10 @@ module PhlatScript
             command_out += format_feed(so) if notequal(so, @cs)
             command_out += "\n"
          else # output a linear move instead
+            cncPrintC("arcmove : radius small, using linear move") if @debug
             command_out += 'G01'
             cmd = 'G01'
+            @cc = cmd
             command_out += format_measure('X', xo) # if (xo != @cx) x and y must be specified in G2/3 codes
             command_out += format_measure('Y', yo) # if (yo != @cy)
             if @laser
@@ -2640,7 +2678,7 @@ module PhlatScript
          @cx = xo
          @cy = yo
          @cz = zo
-         @cs = so
+         @cs = 0
          @cc = cmd
       end
 
@@ -2670,6 +2708,17 @@ module PhlatScript
             return pb
          end
       end
+      
+      # from Mikekij
+      # Returns true if travelling from (x1,y1) to (x2,y2) round the centre (cx,cy) by the
+      # short way (< 180 degrees) is counter-clockwise (G03). Falls back to +default+ when the
+      # move is (near) 180 degrees or degenerate and the direction cannot be determined.
+      def arc_is_ccw?(x1, y1, x2, y2, cx, cy, default = false)
+         cross = ((x1 - cx) * (y2 - cy)) - ((y1 - cy) * (x2 - cx))
+         scale = Math.hypot(x1 - cx, y1 - cy) * Math.hypot(x2 - cx, y2 - cy)
+         return default if scale <= 0.0 || (cross.abs / scale) < 1.0e-6
+         cross > 0.0
+      end      
 
       # Use IJ format arc movement, more accurate, definitive direction (2016v1.4c - finds centers)
       # * if print is false then return the string rather than cncprint it, for ramplimitarc
@@ -2680,11 +2729,18 @@ module PhlatScript
          # puts "g3: #{g3} cmd #{cmd}"
          # G17 G2 x 10 y 16 i 3 j 4 z 9
          # G17 G2 x 10 y 15 r 20 z 5
+         cncPrintC("arcmoveij : cx #{xo} cy #{yo} cz #{zo} g3 #{g3} cmd #{cmd} @cc #{@cc}") if @debug
          command_out = ''
          p1 = Geom::Point3d.new(@cx, @cy, 0.0)
          p2 = Geom::Point3d.new(xo, yo, 0.0)         
          if (p1.distance(p2).abs > 0.02.inch) && (radius > 0.01.inch) # is radius big enough?
             cp = Geom::Point3d.new(centerx, centery, 0.0)
+            # from Mikekij
+            # Derive the arc direction from the actual geometry rather than trusting the
+            # stored g3 flag, which can come out inverted (e.g. when the face is upside down
+            # or the loop winding is reversed), turning a ~90 degree corner into a ~270 degree sweep.
+            g3 = arc_is_ccw?(@cx, @cy, xo, yo, centerx, centery, g3)
+            cmd = g3 ? @cmd_arc_rev : @cmd_arc            
             #   arcmove(xo,yo,radius,g3,zo)
             # always calculate real center, and optionally adjust radius
             
@@ -2724,7 +2780,7 @@ module PhlatScript
             command_out += format_measure('X', xo) # if (xo != @cx) x and y must be specified in G2/3 codes
             command_out += format_measure('Y', yo) # if (yo != @cy)
 
-				#command_out += "(so #{so} @cs #{@cs})"
+            #command_out += "(so #{so} @cs #{@cs})"
 
             if @laser
                if notequal(zo, @cz)
@@ -2735,9 +2791,9 @@ module PhlatScript
                end
             else
                command_out += format_measure('Z', zo) if zo != @cz # optional Z motion
-					# scale the feedrate for this arc diameter V1.5
-					so = feedScale( (radius * 2).abs, so)
-					#command_out += "(new so #{so.to_mm}  @cs #{@cs.to_mm})"
+               # scale the feedrate for this arc diameter V1.5
+               so = feedScale( (radius * 2).abs, so)
+               #command_out += "(new so #{so.to_mm}  @cs #{@cs.to_mm})"
             end
 
             i = centerx - @cx
@@ -2745,13 +2801,16 @@ module PhlatScript
             command_out += format_measure('I', i)
             command_out += format_measure('J', j)
             @precision -= 1
-				if notequal(so, @cs)
+            if notequal(so, @cs)
                command_out += format_feed(so) 
-				end	
+            end   
             command_out += "\n"
             cncPrint(command_out) if print
          else
+            @cc = cmd
             arcmove(xo, yo, 0.005.inch, g3, zo) # will always do a line segment because we lied about the radius
+            cmd = "G1"
+            #cncPrintC("after arcmove : @cc #{@cc} cmd #{cmd}")
          end
          if print
             @cx = xo
